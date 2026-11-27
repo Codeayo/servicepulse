@@ -1,0 +1,196 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>ServicePulse — Synthetic API Reliability &amp; Incident Triage</title>
+  <style>
+    :root {
+      --bg: #0b0d12; --surface: #121620; --surface-2: #181d2a; --border: #252c3d;
+      --text: #eef2ff; --muted: #94a3b8; --green: #22c55e; --red: #ef4444;
+      --amber: #f59e0b; --blue: #3b82f6;
+    }
+    * { box-sizing: border-box; }
+    body { margin: 0; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Inter, sans-serif; background: var(--bg); color: var(--text); }
+    .wrap { max-width: 1180px; margin: 0 auto; padding: 24px 20px 60px; }
+    header { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 12px; border-bottom: 1px solid var(--border); padding-bottom: 16px; margin-bottom: 24px; }
+    .brand { display: flex; align-items: center; gap: 10px; font-weight: 700; font-size: 18px; }
+    .dot { width: 10px; height: 10px; border-radius: 50%; background: var(--green); box-shadow: 0 0 10px var(--green); }
+    .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 12px; margin-bottom: 24px; }
+    .card { background: var(--surface); border: 1px solid var(--border); border-radius: 10px; padding: 16px; }
+    .kpi-label { font-size: 12px; color: var(--muted); text-transform: uppercase; letter-spacing: .04em; }
+    .kpi-val { font-size: 26px; font-weight: 700; margin-top: 6px; font-variant-numeric: tabular-nums; }
+    .tabs { display: flex; gap: 8px; margin-bottom: 16px; flex-wrap: wrap; }
+    button { cursor: pointer; font: inherit; border-radius: 8px; border: 1px solid var(--border); background: var(--surface-2); color: var(--text); padding: 8px 13px; font-size: 13px; }
+    button.primary { background: var(--blue); border-color: var(--blue); color: #fff; font-weight: 600; }
+    button.active { background: var(--text); color: var(--bg); font-weight: 600; }
+    button.danger { border-color: rgba(239,68,68,.4); color: #fca5a5; }
+    .pill { display: inline-block; padding: 2px 8px; border-radius: 999px; font-size: 11px; font-weight: 600; }
+    .pill.up { background: rgba(34,197,94,.15); color: #4ade80; }
+    .pill.down { background: rgba(239,68,68,.15); color: #f87171; }
+    .pill.warn { background: rgba(245,158,11,.15); color: #fbbf24; }
+    table { width: 100%; border-collapse: collapse; font-size: 13px; }
+    th, td { text-align: left; padding: 10px 12px; border-bottom: 1px solid var(--border); }
+    th { color: var(--muted); font-size: 11px; text-transform: uppercase; letter-spacing: .04em; }
+    .mono { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12px; }
+    .row-actions { display: flex; gap: 6px; flex-wrap: wrap; }
+    .demo-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-bottom: 20px; background: var(--surface); border: 1px solid var(--border); border-radius: 10px; padding: 12px 16px; font-size: 13px; }
+    form.add-form { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 10px; margin-bottom: 20px; }
+    input, select { background: var(--bg); color: var(--text); border: 1px solid var(--border); border-radius: 8px; padding: 8px 10px; font-size: 13px; }
+    .muted { color: var(--muted); font-size: 12px; }
+  </style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <div class="brand"><span class="dot" id="overallDot"></span> ServicePulse <span class="muted">Synthetic Monitoring &amp; Incident Triage</span></div>
+    <div class="row-actions">
+      <button onclick="seedDemo()">Seed Demo Endpoints</button>
+      <button onclick="refreshAll()">Refresh</button>
+    </div>
+  </header>
+
+  <div class="demo-bar">
+    <strong>Demo Failure Injector (Checkout API):</strong>
+    <button onclick="setDemoMode('healthy')">Healthy (200 OK)</button>
+    <button onclick="setDemoMode('slow')">Latency Spike (600ms)</button>
+    <button onclick="setDemoMode('error')">Outage (503 Error)</button>
+    <button onclick="setDemoMode('bad_payload')">Bad JSON Assertion</button>
+    <span class="muted" id="demoStatus"></span>
+  </div>
+
+  <div class="grid" id="kpis"></div>
+
+  <div class="tabs">
+    <button class="active" id="tab-endpoints" onclick="switchTab('endpoints')">Endpoints</button>
+    <button id="tab-incidents" onclick="switchTab('incidents')">Incidents</button>
+    <button id="tab-status" onclick="switchTab('status')">Public Status View</button>
+  </div>
+
+  <div id="view-endpoints" class="card">
+    <form class="add-form" onsubmit="addEndpoint(event)">
+      <input id="epName" placeholder="Service name (e.g. Auth API)" required />
+      <input id="epUrl" placeholder="https://api.example.com/health" required />
+      <input id="epLatency" type="number" value="1000" min="50" placeholder="Max latency ms" />
+      <input id="epInterval" type="number" value="60" min="5" placeholder="Interval sec" />
+      <button class="primary" type="submit">+ Add Monitor</button>
+    </form>
+    <table>
+      <thead><tr><th>Service</th><th>Status</th><th>24h Uptime</th><th>p50 / p95 / p99</th><th>SSL</th><th>Actions</th></tr></thead>
+      <tbody id="endpointsBody"></tbody>
+    </table>
+  </div>
+
+  <div id="view-incidents" class="card" style="display:none">
+    <table>
+      <thead><tr><th>ID</th><th>Service</th><th>Severity</th><th>Status</th><th>Cause</th><th>MTTD / MTTR</th><th>Actions</th></tr></thead>
+      <tbody id="incidentsBody"></tbody>
+    </table>
+  </div>
+
+  <div id="view-status" class="card" style="display:none"></div>
+</div>
+
+<script>
+const api = async (path, opts = {}) => {
+  const res = await fetch(path, opts);
+  if (!res.ok) { const e = await res.json().catch(() => ({})); throw new Error(e.detail || res.statusText); }
+  return res.json();
+};
+
+let currentTab = 'endpoints';
+function switchTab(tab) {
+  currentTab = tab;
+  ['endpoints', 'incidents', 'status'].forEach(t => {
+    document.getElementById('view-' + t).style.display = t === tab ? 'block' : 'none';
+    document.getElementById('tab-' + t).classList.toggle('active', t === tab);
+  });
+  refreshAll();
+}
+
+async function refreshAll() {
+  const [summary, eps, incs, pub] = await Promise.all([
+    api('/api/summary'), api('/api/endpoints'), api('/api/incidents'), api('/api/status')
+  ]);
+  const dot = document.getElementById('overallDot');
+  dot.style.background = summary.down > 0 ? 'var(--red)' : 'var(--green)';
+  dot.style.boxShadow = summary.down > 0 ? '0 0 10px var(--red)' : '0 0 10px var(--green)';
+
+  document.getElementById('kpis').innerHTML = [
+    ['Endpoints Up', `${summary.up} / ${summary.endpoints}`],
+    ['Active Incidents', summary.active_incidents],
+    ['24h Uptime', summary.uptime_24h_pct != null ? `${summary.uptime_24h_pct}%` : '—'],
+    ['24h Checks', summary.checks_24h],
+    ['Mean Time to Detect', summary.mean_time_to_detect_s != null ? `${summary.mean_time_to_detect_s}s` : '—'],
+    ['Mean Time to Resolve', summary.mean_time_to_resolve_s != null ? `${summary.mean_time_to_resolve_s}s` : '—'],
+  ].map(([k, v]) => `<div class="card"><div class="kpi-label">${k}</div><div class="kpi-val">${v}</div></div>`).join('');
+
+  document.getElementById('endpointsBody').innerHTML = eps.endpoints.length ? eps.endpoints.map(ep => {
+    const s = ep.stats_24h || {};
+    const badge = !ep.is_active ? '<span class="pill warn">PAUSED</span>'
+      : ep.active_incident || ep.consecutive_failures > 0 ? '<span class="pill down">DOWN</span>'
+      : ep.last_checked_at ? '<span class="pill up">UP</span>' : '<span class="pill warn">PENDING</span>';
+    return `<tr>
+      <td><strong>${ep.name}</strong><div class="mono muted">${ep.url}</div></td>
+      <td>${badge}</td>
+      <td class="mono">${s.uptime_pct != null ? s.uptime_pct + '%' : '—'} (${s.checks || 0})</td>
+      <td class="mono">${s.p50_ms ?? '—'} / ${s.p95_ms ?? '—'} / ${s.p99_ms ?? '—'} ms</td>
+      <td class="mono">${s.ssl_days_remaining != null ? s.ssl_days_remaining + 'd' : '—'}</td>
+      <td class="row-actions">
+        <button onclick="probeNow(${ep.id})">Probe Now</button>
+        <button onclick="toggleEp(${ep.id}, ${!ep.is_active})">${ep.is_active ? 'Pause' : 'Resume'}</button>
+        <button class="danger" onclick="deleteEp(${ep.id})">Delete</button>
+      </td>
+    </tr>`;
+  }).join('') : '<tr><td colspan="6" class="muted">No endpoints yet. Click "Seed Demo Endpoints" above.</td></tr>';
+
+  document.getElementById('incidentsBody').innerHTML = incs.incidents.length ? incs.incidents.map(inc => `<tr>
+    <td class="mono">#${inc.id}</td>
+    <td>${inc.endpoint_name}</td>
+    <td><span class="pill ${inc.severity === 'critical' ? 'down' : 'warn'}">${inc.severity}</span></td>
+    <td>${inc.status}</td>
+    <td class="mono">${inc.cause}</td>
+    <td class="mono">${inc.time_to_detect_ms != null ? (inc.time_to_detect_ms/1000).toFixed(1)+'s' : '—'} / ${inc.time_to_resolve_ms != null ? (inc.time_to_resolve_ms/1000).toFixed(1)+'s' : 'open'}</td>
+    <td class="row-actions">
+      ${inc.status === 'open' ? `<button onclick="ackInc(${inc.id})">Acknowledge</button>` : ''}
+      ${inc.status !== 'resolved' ? `<button onclick="resolveInc(${inc.id})">Resolve</button>` : ''}
+    </td>
+  </tr>`).join('') : '<tr><td colspan="7" class="muted">No incidents recorded.</td></tr>';
+
+  document.getElementById('view-status').innerHTML = `
+    <h3>System Status: ${pub.overall.toUpperCase()}</h3>
+    ${pub.services.map(s => `<div style="display:flex;justify-content:space-between;padding:10px 0;border-bottom:1px solid var(--border)">
+      <span>${s.name}</span>
+      <span class="mono">${s.status} · ${s.uptime_24h_pct ?? '—'}% · p95 ${s.p95_ms ?? '—'}ms</span>
+    </div>`).join('') || '<p class="muted">No active services.</p>'}`;
+}
+
+async function seedDemo() { try { await api('/api/demo/seed', { method: 'POST' }); await refreshAll(); } catch (e) { alert(e.message); } }
+async function setDemoMode(mode) { await api('/api/demo/target/mode', { method: 'POST', headers: {'Content-Type':'application/json'}, body: JSON.stringify({mode}) }); document.getElementById('demoStatus').textContent = 'Target mode: ' + mode; }
+async function probeNow(id) { await api(`/api/endpoints/${id}/probe`, { method: 'POST' }); await refreshAll(); }
+async function toggleEp(id, is_active) { await api(`/api/endpoints/${id}`, { method: 'PATCH', headers: {'Content-Type':'application/json'}, body: JSON.stringify({is_active}) }); await refreshAll(); }
+async function deleteEp(id) { await api(`/api/endpoints/${id}`, { method: 'DELETE' }); await refreshAll(); }
+async function ackInc(id) { await api(`/api/incidents/${id}/acknowledge`, { method: 'POST' }); await refreshAll(); }
+async function resolveInc(id) { const note = prompt('Root cause note:', 'Mitigated upstream issue'); if (!note) return; await api(`/api/incidents/${id}/resolve`, { method: 'POST', headers: {'Content-Type':'application/json'}, body: JSON.stringify({root_cause_note: note}) }); await refreshAll(); }
+async function addEndpoint(e) {
+  e.preventDefault();
+  try {
+    await api('/api/endpoints', {
+      method: 'POST', headers: {'Content-Type':'application/json'},
+      body: JSON.stringify({
+        name: document.getElementById('epName').value,
+        url: document.getElementById('epUrl').value,
+        max_latency_ms: Number(document.getElementById('epLatency').value),
+        interval_sec: Number(document.getElementById('epInterval').value),
+      })
+    });
+    e.target.reset();
+    await refreshAll();
+  } catch (err) { alert(err.message); }
+}
+
+refreshAll();
+setInterval(refreshAll, 8000);
+</script>
+</body>
+</html>

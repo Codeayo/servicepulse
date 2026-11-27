@@ -1,0 +1,14 @@
+services:
+  servicepulse:
+    build: .
+    ports:
+      - "8000:8000"
+    environment:
+      - SERVICEPULSE_DB=/data/servicepulse.db
+      - SERVICEPULSE_ALLOW_PRIVATE_TARGETS=true
+      - SERVICEPULSE_SCHEDULER=true
+    volumes:
+      - servicepulse_data:/data
+
+volumes:
+  servicepulse_data:
